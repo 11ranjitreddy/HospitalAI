@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     Search,
     Filter,
@@ -9,23 +9,113 @@ import {
     Clock,
     AlertTriangle,
     FileUp,
-    ShieldCheck
+    ShieldCheck,
+    X
 } from 'lucide-react';
 
-const patients = [
-    { id: '1', name: 'James Wilson', dob: '1978-05-12', insurance: 'Blue Cross Blue Shield', status: 'Verified', aiHealth: 'Healthy', lastVisit: '2024-02-08' },
-    { id: '2', name: 'Maria Garcia', dob: '1992-11-23', insurance: 'Aetna', status: 'Pending Auth', aiHealth: 'Attention', lastVisit: '2024-02-09' },
-    { id: '3', name: 'Robert Chen', dob: '1985-04-30', insurance: 'Medicare', status: 'Verified', aiHealth: 'Healthy', lastVisit: '2024-02-01' },
-    { id: '4', name: 'Sarah Johnson', dob: '1964-08-15', insurance: 'UnitedHealthcare', status: 'Error', aiHealth: 'Critical', lastVisit: '2024-02-10' },
-    { id: '5', name: 'Linda Thompson', dob: '1980-02-28', insurance: 'Cigna', status: 'Verified', aiHealth: 'Healthy', lastVisit: '2024-01-25' },
-];
-
 const PatientIntake = () => {
+    const [patients, setPatients] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [showModal, setShowModal] = useState(false);
+    const [newPatient, setNewPatient] = useState({
+        firstName: '',
+        lastName: '',
+        email: '',
+        phoneNumber: '',
+        insuranceProvider: '',
+        dateOfBirth: ''
+    });
+
+    const [connectionStatus, setConnectionStatus] = useState('Checking...');
+    const API_URL = 'http://127.0.0.1:8080/api/patients';
+
+    const checkConnection = async () => {
+        try {
+            setConnectionStatus('Probing...');
+            const response = await fetch(API_URL, { method: 'GET' });
+            if (response.ok) {
+                setConnectionStatus('Online');
+            } else {
+                setConnectionStatus('Error ' + response.status);
+            }
+        } catch (error) {
+            setConnectionStatus('Offline');
+            console.error('Connection test failed:', error);
+        }
+    };
+
+    const fetchPatients = async () => {
+        try {
+            const response = await fetch(API_URL);
+            const data = await response.json();
+            setPatients(data);
+            setLoading(false);
+        } catch (error) {
+            console.error('Error fetching patients:', error);
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        fetchPatients();
+        checkConnection();
+    }, []);
+
+    const handleRegister = async (e) => {
+        e.preventDefault();
+        try {
+            const response = await fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    ...newPatient,
+                    status: 'Pending Auth',
+                    aiHealthStatus: 'Attention',
+                    lastVisit: new Date().toISOString().split('T')[0]
+                })
+            });
+            if (response.ok) {
+                const createdPatient = await response.json();
+
+                // Trigger AI Insurance Verification automatically
+                fetch('http://127.0.0.1:8080/api/verify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        patientId: createdPatient.id,
+                        payer: createdPatient.insuranceProvider || 'Self-Pay',
+                        type: 'Primary Eligibility'
+                    })
+                }).catch(err => console.error('Insurance trigger failed:', err));
+
+                alert('Patient Registered Successfully! AI Insurance Verification started.');
+                setShowModal(false);
+                fetchPatients();
+                setNewPatient({ firstName: '', lastName: '', email: '', phoneNumber: '', insuranceProvider: '', dateOfBirth: '' });
+            } else {
+                const errorData = await response.json().catch(() => ({}));
+                alert('Registration Failed: ' + (errorData.message || response.statusText));
+            }
+        } catch (error) {
+            console.error('Error registering patient:', error);
+            alert('Error connecting to server (' + error.message + '). Please ensure Patient Service is running.');
+        }
+    };
+
     return (
         <div className="space-y-6">
             <div className="flex items-center justify-between">
+                <div className="flex items-center gap-6 bg-white px-4 py-2 rounded-xl border border-slate-100 shadow-sm">
+                    <div className="flex items-center gap-2">
+                        <div className={`w-2 h-2 rounded-full ${connectionStatus === 'Online' ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`}></div>
+                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-tighter">Connection: {connectionStatus}</span>
+                    </div>
+                </div>
                 <h3 className="text-xl font-bold text-slate-800">Patient Intake Management</h3>
-                <button className="btn-primary">
+                <button
+                    onClick={() => setShowModal(true)}
+                    className="btn-primary"
+                >
                     <Plus size={18} />
                     <span>New Patient Registration</span>
                 </button>
@@ -47,11 +137,6 @@ const PatientIntake = () => {
                             <span>Filters</span>
                         </button>
                     </div>
-                    <div className="flex items-center gap-2">
-                        <span className="text-xs text-slate-400 font-bold uppercase tracking-widest mr-2">Quick Actions:</span>
-                        <button className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded text-xs font-bold text-slate-600">Bulk Verification</button>
-                        <button className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded text-xs font-bold text-slate-600">Export All</button>
-                    </div>
                 </div>
 
                 <table className="w-full text-left">
@@ -66,12 +151,16 @@ const PatientIntake = () => {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-sm">
-                        {patients.map((patient) => (
+                        {loading ? (
+                            <tr><td colSpan="6" className="p-10 text-center text-slate-400">Loading patients...</td></tr>
+                        ) : patients.length === 0 ? (
+                            <tr><td colSpan="6" className="p-10 text-center text-slate-400">No patients found. Create one.</td></tr>
+                        ) : patients.map((patient) => (
                             <tr key={patient.id} className="hover:bg-slate-50 transition-colors group">
                                 <td className="px-6 py-4">
                                     <div>
-                                        <p className="font-semibold text-slate-800">{patient.name}</p>
-                                        <p className="text-xs text-slate-500">ID: PT-00{patient.id} • DOB: {patient.dob}</p>
+                                        <p className="font-semibold text-slate-800">{patient.firstName} {patient.lastName}</p>
+                                        <p className="text-xs text-slate-500">ID: PT-00{patient.id} • {patient.email}</p>
                                     </div>
                                 </td>
                                 <td className="px-6 py-4">
@@ -79,17 +168,17 @@ const PatientIntake = () => {
                                         <div className="w-6 h-6 rounded bg-slate-100 flex items-center justify-center shrink-0">
                                             <ShieldCheck size={14} className="text-medical-600" />
                                         </div>
-                                        <span className="text-slate-700 font-medium">{patient.insurance}</span>
+                                        <span className="text-slate-700 font-medium">{patient?.insuranceProvider || patient?.insurance_provider || 'Self-Pay'}</span>
                                     </div>
                                 </td>
                                 <td className="px-6 py-4">
-                                    <StatusBadge status={patient.status} />
+                                    <StatusBadge status={patient?.status || 'Verified'} />
                                 </td>
                                 <td className="px-6 py-4">
-                                    <AIHealthBadge status={patient.aiHealth} />
+                                    <AIHealthBadge status={patient?.aiHealthStatus || patient?.ai_health_status || 'Healthy'} />
                                 </td>
                                 <td className="px-6 py-4 text-slate-500 font-medium">
-                                    {patient.lastVisit}
+                                    {patient?.lastVisit || patient?.last_visit || 'N/A'}
                                 </td>
                                 <td className="px-6 py-4">
                                     <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -105,15 +194,86 @@ const PatientIntake = () => {
                         ))}
                     </tbody>
                 </table>
+            </div>
 
-                <div className="p-4 bg-slate-50/50 border-t border-slate-100 flex items-center justify-between">
-                    <p className="text-xs text-slate-400 font-medium">Showing 5 of 1,248 patients</p>
-                    <div className="flex gap-2">
-                        <button className="px-3 py-1 border border-slate-200 rounded text-xs font-bold text-slate-400 cursor-not-allowed">Previous</button>
-                        <button className="px-3 py-1 border border-slate-200 rounded text-xs font-bold text-medical-800 hover:bg-white">Next</button>
+            {/* Registration Modal */}
+            {showModal && (
+                <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in duration-200">
+                        <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                            <h4 className="font-bold text-slate-800">New Patient Registration</h4>
+                            <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600">
+                                <X size={20} />
+                            </button>
+                        </div>
+                        <form onSubmit={handleRegister} className="p-6 space-y-4">
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-bold text-slate-500 uppercase">First Name</label>
+                                    <input
+                                        required
+                                        type="text"
+                                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-medical-200 outline-none"
+                                        value={newPatient.firstName}
+                                        onChange={(e) => setNewPatient({ ...newPatient, firstName: e.target.value })}
+                                    />
+                                </div>
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-bold text-slate-500 uppercase">Last Name</label>
+                                    <input
+                                        required
+                                        type="text"
+                                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-medical-200 outline-none"
+                                        value={newPatient.lastName}
+                                        onChange={(e) => setNewPatient({ ...newPatient, lastName: e.target.value })}
+                                    />
+                                </div>
+                            </div>
+                            <div className="space-y-1.5">
+                                <label className="text-xs font-bold text-slate-500 uppercase">Email Address</label>
+                                <input
+                                    required
+                                    type="email"
+                                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-medical-200 outline-none"
+                                    value={newPatient.email}
+                                    onChange={(e) => setNewPatient({ ...newPatient, email: e.target.value })}
+                                />
+                            </div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-bold text-slate-500 uppercase">Insurance Provider</label>
+                                    <select
+                                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-medical-200 outline-none bg-white"
+                                        value={newPatient.insuranceProvider}
+                                        onChange={(e) => setNewPatient({ ...newPatient, insuranceProvider: e.target.value })}
+                                    >
+                                        <option value="">Select Insurer</option>
+                                        <option value="Blue Cross Blue Shield">Blue Cross Blue Shield</option>
+                                        <option value="Aetna">Aetna</option>
+                                        <option value="Medicare">Medicare</option>
+                                        <option value="UnitedHealthcare">UnitedHealthcare</option>
+                                        <option value="Cigna">Cigna</option>
+                                    </select>
+                                </div>
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-bold text-slate-500 uppercase">Date of Birth</label>
+                                    <input
+                                        required
+                                        type="date"
+                                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-medical-200 outline-none"
+                                        value={newPatient.dateOfBirth}
+                                        onChange={(e) => setNewPatient({ ...newPatient, dateOfBirth: e.target.value })}
+                                    />
+                                </div>
+                            </div>
+                            <div className="pt-4 flex gap-3">
+                                <button type="button" onClick={() => setShowModal(false)} className="flex-1 py-2 px-4 border border-slate-200 rounded-lg text-sm font-bold text-slate-600 hover:bg-slate-50">Cancel</button>
+                                <button type="submit" className="flex-1 py-2 px-4 bg-medical-800 text-white rounded-lg text-sm font-bold hover:bg-medical-900 shadow-lg shadow-medical-200/50">Complete Registration</button>
+                            </div>
+                        </form>
                     </div>
                 </div>
-            </div>
+            )}
         </div>
     );
 };

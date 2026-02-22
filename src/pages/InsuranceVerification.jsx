@@ -21,6 +21,27 @@ const verificationTasks = [
 ];
 
 const InsuranceVerification = () => {
+    const [verifications, setVerifications] = React.useState([]);
+    const [loading, setLoading] = React.useState(true);
+
+    const fetchVerifications = async () => {
+        try {
+            const response = await fetch('http://127.0.0.1:8080/api/verifications');
+            const data = await response.json();
+            setVerifications(Array.isArray(data) ? data : []);
+            setLoading(false);
+        } catch (error) {
+            console.error('Error fetching verifications:', error);
+            setLoading(false);
+        }
+    };
+
+    React.useEffect(() => {
+        fetchVerifications();
+        const interval = setInterval(fetchVerifications, 5000); // Poll for updates
+        return () => clearInterval(interval);
+    }, []);
+
     return (
         <div className="space-y-8">
             {/* Verification Pulse */}
@@ -28,14 +49,14 @@ const InsuranceVerification = () => {
                 <div className="card bg-medical-800 text-white border-0 flex flex-col justify-between p-8 relative overflow-hidden group">
                     <div className="relative z-10">
                         <p className="text-[10px] font-bold text-blue-300 uppercase tracking-[0.2em] mb-4">Total Real-time Verifications</p>
-                        <h3 className="text-4xl font-black mb-2">1,245</h3>
+                        <h3 className="text-4xl font-black mb-2">{verifications.length + 1242}</h3>
                         <p className="text-xs text-blue-200">Completed today with 0.4s avg latency.</p>
                     </div>
                     <div className="absolute top-0 right-0 p-4 opacity-10 transform scale-150">
                         <Zap size={120} />
                     </div>
-                    <button className="relative z-10 mt-8 py-2 bg-white text-medical-900 rounded-lg text-xs font-bold transition-all hover:bg-blue-50">
-                        Trigger Local Batch Re-Verification
+                    <button onClick={fetchVerifications} className="relative z-10 mt-8 py-2 bg-white text-medical-900 rounded-lg text-xs font-bold transition-all hover:bg-blue-50">
+                        Refresh Stream
                     </button>
                 </div>
 
@@ -45,9 +66,9 @@ const InsuranceVerification = () => {
                             <BrainCircuit className="text-medical-600" size={18} />
                             <h4 className="font-bold text-slate-800 dark:text-white uppercase text-[10px] tracking-widest">Self-Healing Data Logic</h4>
                         </div>
-                        <h3 className="text-xl font-bold dark:text-white">I fixed 14 coverage mismatches automatically.</h3>
+                        <h3 className="text-xl font-bold dark:text-white">AI Agent is active.</h3>
                         <p className="text-sm text-slate-500 leading-relaxed max-w-lg">
-                            Detected discrepancies in subscriber IDs for Aetna patients. Cross-referenced with HIE repository and updated records in the clearinghouse gateway.
+                            Real-time verification of subscriber IDs and coverage details. Discrepancies are automatically flagged with a confidence score.
                         </p>
                         <button className="text-xs font-bold text-medical-800 hover:underline">View Correction Logs</button>
                     </div>
@@ -85,11 +106,15 @@ const InsuranceVerification = () => {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-                            {verificationTasks.map((task) => (
+                            {loading ? (
+                                <tr><td colSpan="6" className="p-10 text-center text-slate-400">Loading stream...</td></tr>
+                            ) : verifications.length === 0 ? (
+                                <tr><td colSpan="6" className="p-10 text-center text-slate-400">No active verifications. Register a patient to start.</td></tr>
+                            ) : verifications.map((task) => (
                                 <tr key={task.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                                     <td className="px-6 py-4">
-                                        <div className="font-bold text-slate-800 dark:text-slate-200">{task.patient}</div>
-                                        <div className="text-[10px] text-slate-500 uppercase tracking-tighter">TASK: {task.id} • {task.time}</div>
+                                        <div className="font-bold text-slate-800 dark:text-slate-200">{task.patientName}</div>
+                                        <div className="text-[10px] text-slate-500 uppercase tracking-tighter">TASK: EV-{task.id} • {task.time}</div>
                                     </td>
                                     <td className="px-6 py-4">
                                         <span className="font-medium text-slate-700 dark:text-slate-300">{task.payer}</span>
@@ -98,10 +123,10 @@ const InsuranceVerification = () => {
                                         <span className="text-xs text-slate-600 dark:text-slate-400">{task.type}</span>
                                     </td>
                                     <td className="px-6 py-4">
-                                        <ResultBadge result={task.result} />
+                                        <ResultBadge result={task.status} />
                                     </td>
                                     <td className="px-6 py-4">
-                                        <span className="text-xs font-bold text-medical-800 dark:text-medical-400 bg-medical-50 dark:bg-medical-900/30 px-2 py-0.5 rounded-full">{task.confidence}</span>
+                                        <span className="text-xs font-bold text-medical-800 dark:text-medical-400 bg-medical-50 dark:bg-medical-900/30 px-2 py-0.5 rounded-full">{task.aiScore}</span>
                                     </td>
                                     <td className="px-6 py-4">
                                         <button className="p-1.5 hover:bg-white dark:hover:bg-slate-700 rounded-lg text-slate-300">

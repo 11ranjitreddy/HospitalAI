@@ -32,6 +32,40 @@ const reasonData = [
 const COLORS = ['#ef4444', '#f59e0b', '#3b82f6', '#10b981'];
 
 const DenialPrediction = () => {
+    const [summary, setSummary] = React.useState(null);
+    const [reasons, setReasons] = React.useState([]);
+    const [criticalClaims, setCriticalClaims] = React.useState([]);
+    const [insights, setInsights] = React.useState(null);
+    const [loading, setLoading] = React.useState(true);
+
+    const fetchData = async () => {
+        try {
+            const [sumRes, reaRes, criRes, insRes] = await Promise.all([
+                fetch('http://127.0.0.1:8080/api/denials/summary'),
+                fetch('http://127.0.0.1:8080/api/denials/reasons'),
+                fetch('http://127.0.0.1:8080/api/denials/critical'),
+                fetch('http://127.0.0.1:8080/api/denials/insights')
+            ]);
+
+            setSummary(await sumRes.json());
+            setReasons(await reaRes.json());
+            setCriticalClaims(await criRes.json());
+            setInsights(await insRes.json());
+            setLoading(false);
+        } catch (err) {
+            console.error('Error fetching denial data:', err);
+            setLoading(false);
+        }
+    };
+
+    React.useEffect(() => {
+        fetchData();
+    }, []);
+
+    if (loading) return <div className="p-20 text-center font-bold text-slate-400">Loading AI Predictions...</div>;
+
+    const COLORS = ['#ef4444', '#f59e0b', '#3b82f6', '#10b981'];
+
     return (
         <div className="space-y-8">
             {/* Header Stats */}
@@ -40,12 +74,11 @@ const DenialPrediction = () => {
                     <div className="relative z-10 text-center">
                         <p className="text-[10px] font-bold text-slate-500 uppercase tracking-[0.2em] mb-4">Current Prediction Heat</p>
                         <div className="text-5xl font-black mb-2 flex items-baseline gap-1">
-                            4.2<span className="text-xl text-slate-500">%</span>
+                            {summary?.heat?.split('%')[0] || '0'}<span className="text-xl text-slate-500">%</span>
                         </div>
-                        <p className="text-xs font-bold text-emerald-400">LOW PROBABILITY</p>
+                        <p className="text-xs font-bold text-emerald-400">{summary?.level || 'Unknown'}</p>
                     </div>
                     <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-500 via-amber-500 to-rose-500"></div>
-                    <div className="absolute -bottom-8 -right-8 w-32 h-32 bg-medical-800/20 rounded-full blur-3xl group-hover:scale-150 transition-transform"></div>
                 </div>
 
                 <div className="card col-span-2 flex items-center gap-8 justify-between">
@@ -55,11 +88,11 @@ const DenialPrediction = () => {
                         <div className="pt-4 flex items-center gap-6">
                             <div>
                                 <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Saved Revenue</p>
-                                <p className="text-xl font-extrabold text-medical-800">$12,450.00</p>
+                                <p className="text-xl font-extrabold text-medical-800">{summary?.savedRevenue || '$0'}</p>
                             </div>
                             <div>
                                 <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Claims Flagged</p>
-                                <p className="text-xl font-extrabold text-medical-800">14</p>
+                                <p className="text-xl font-extrabold text-medical-800">{summary?.claimsFlagged || '0'}</p>
                             </div>
                         </div>
                     </div>
@@ -78,14 +111,14 @@ const DenialPrediction = () => {
                     </h4>
                     <div className="h-64 w-full">
                         <ResponsiveContainer width="100%" height="100%">
-                            <ReBarChart data={reasonData} layout="vertical" margin={{ left: 0 }}>
+                            <ReBarChart data={reasons} layout="vertical" margin={{ left: 0 }}>
                                 <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} stroke="#f1f5f9" />
                                 <XAxis type="number" hide />
                                 <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fill: '#64748b', fontSize: 12 }} width={100} />
                                 <Tooltip cursor={{ fill: 'transparent' }} />
                                 <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={24}>
-                                    {reasonData.map((entry, index) => (
-                                        <Cell key={`cell-${index}`} fill={COLORS[index]} />
+                                    {reasons.map((entry, index) => (
+                                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                                     ))}
                                 </Bar>
                             </ReBarChart>
@@ -102,28 +135,17 @@ const DenialPrediction = () => {
                         </h4>
                         <button className="text-xs font-bold text-medical-800 hover:underline">View All Risk List</button>
                     </div>
-                    <div className="space-y-4 flex-1">
-                        <RiskItem
-                            claim="#CLM-08291"
-                            payer="Aetna"
-                            prob="94%"
-                            reason="Pre-auth Missing"
-                            impact="$4,200"
-                        />
-                        <RiskItem
-                            claim="#CLM-09102"
-                            payer="United"
-                            prob="82%"
-                            reason="Modifier Conflict"
-                            impact="$1,850"
-                        />
-                        <RiskItem
-                            claim="#CLM-08332"
-                            payer="Cigna"
-                            prob="76%"
-                            reason="Bundling Error"
-                            impact="$940"
-                        />
+                    <div className="space-y-4 flex-1 overflow-y-auto max-h-[300px] pr-2">
+                        {criticalClaims.map((item, idx) => (
+                            <RiskItem
+                                key={idx}
+                                claim={item.claim}
+                                payer={item.payer}
+                                prob={item.prob}
+                                reason={item.reason}
+                                impact={item.impact}
+                            />
+                        ))}
                     </div>
                 </div>
             </div>
@@ -132,10 +154,10 @@ const DenialPrediction = () => {
             <div className="card border-medical-200 bg-medical-50/20">
                 <div className="flex items-center gap-3 mb-4">
                     <BrainCircuit className="text-medical-600" size={24} />
-                    <h4 className="font-bold text-slate-800">Deep Insights: Aetna Denial Patterns</h4>
+                    <h4 className="font-bold text-slate-800">{insights?.title || 'AI Insights'}</h4>
                 </div>
-                <p className="text-slate-600 text-sm leading-relaxed mb-6">
-                    I've identified a 25% increase in denials for procedure code **43239 (EGD BIOP)** from Aetna when submitted with diagnosis code **K21.9 (GERD)** alone. Adding documentation for persistent dysphagia increased approval rates by 40% in regional peers.
+                <p className="text-slate-600 text-sm leading-relaxed mb-6 whitespace-pre-line">
+                    {insights?.explanation || 'No insights available at this time.'}
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="flex items-start gap-3 p-3 bg-white rounded-xl border border-medical-100">

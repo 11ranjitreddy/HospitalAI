@@ -26,24 +26,35 @@ import {
     Cell
 } from 'recharts';
 
-const forecastData = [
-    { name: 'Feb', actual: 4000, forecast: 4200 },
-    { name: 'Mar', actual: 3000, forecast: 3500 },
-    { name: 'Apr', actual: 5000, forecast: 5100 },
-    { name: 'May', actual: 4780, forecast: 5200 },
-    { name: 'Jun', actual: null, forecast: 5800 },
-    { name: 'Jul', actual: null, forecast: 6300 },
-];
-
-const payerPerformance = [
-    { name: 'Medicare', turnaround: 14, collection: 98 },
-    { name: 'Aetna', turnaround: 28, collection: 82 },
-    { name: 'United', turnaround: 22, collection: 89 },
-    { name: 'Cigna', turnaround: 32, collection: 76 },
-    { name: 'BCBS', turnaround: 18, collection: 94 },
-];
-
 const RevenueAnalytics = () => {
+    const [forecast, setForecast] = React.useState([]);
+    const [payers, setPayers] = React.useState([]);
+    const [vitals, setVitals] = React.useState([]);
+    const [loading, setLoading] = React.useState(true);
+
+    const fetchData = async () => {
+        try {
+            const [forRes, payRes, vitRes] = await Promise.all([
+                fetch('http://127.0.0.1:8080/api/analytics/forecast'),
+                fetch('http://127.0.0.1:8080/api/analytics/payers'),
+                fetch('http://127.0.0.1:8080/api/analytics/vitals')
+            ]);
+
+            setForecast(await forRes.json());
+            setPayers(await payRes.json());
+            setVitals(await vitRes.json());
+            setLoading(false);
+        } catch (err) {
+            console.error('Error fetching analytics data:', err);
+            setLoading(false);
+        }
+    };
+
+    React.useEffect(() => {
+        fetchData();
+    }, []);
+
+    if (loading) return <div className="p-20 text-center font-bold text-slate-400 font-medical">Analyzing Revenue Trends...</div>;
     return (
         <div className="space-y-8">
             {/* Analytics Header */}
@@ -84,7 +95,7 @@ const RevenueAnalytics = () => {
                 </div>
                 <div className="h-80 w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={forecastData}>
+                        <AreaChart data={forecast}>
                             <defs>
                                 <linearGradient id="colorAct" x1="0" y1="0" x2="0" y2="1">
                                     <stop offset="5%" stopColor="#0e8fe9" stopOpacity={0.1} />
@@ -111,7 +122,7 @@ const RevenueAnalytics = () => {
                     <h4 className="font-bold text-slate-800 dark:text-white mb-6">Payer Performance Matrix</h4>
                     <div className="h-64 w-full">
                         <ResponsiveContainer width="100%" height="100%">
-                            <BarChart data={payerPerformance}>
+                            <BarChart data={payers}>
                                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                                 <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 12 }} />
                                 <YAxis axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 12 }} />
@@ -130,10 +141,16 @@ const RevenueAnalytics = () => {
                 <div className="card space-y-6">
                     <h4 className="font-bold text-slate-800 dark:text-white">RCM Efficiency Vitals</h4>
                     <div className="space-y-4">
-                        <EfficiencyRow label="Clean Claim Rate" value="94.8%" target="92.0%" />
-                        <EfficiencyRow label="Denial Rate" value="4.2%" target="5.0%" reverse />
-                        <EfficiencyRow label="Bad Debt %" value="1.8%" target="2.0%" reverse />
-                        <EfficiencyRow label="Cost to Collect" value="$0.12" target="$0.15" reverse unit="/ $1" />
+                        {Array.isArray(vitals) && vitals.map((v, i) => (
+                            <EfficiencyRow
+                                key={i}
+                                label={v.label}
+                                value={v.value}
+                                target={v.target}
+                                reverse={v.reverse}
+                                unit={v.unit}
+                            />
+                        ))}
                     </div>
 
                     <div className="pt-6 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
